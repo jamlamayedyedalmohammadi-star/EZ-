@@ -1,0 +1,211 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>EZ++ Studio</title>
+<script src="https://cloudflare.com"></script>
+<style>
+  * { box-sizing: border-box; }
+  body { font-family: -apple-system, sans-serif; background: #111827; color: #f3f4f6; margin: 0; padding: 14px; display: flex; flex-direction: column; gap: 12px; }
+  h2 { margin: 0; color: #38bdf8; font-size: 20px; }
+  .layout { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  @media (max-width: 768px) { .layout { grid-template-columns: 1fr; } }
+  textarea { width: 100%; height: 280px; background: #1f2937; color: #a5f3fc; border: 1px solid #374151; border-radius: 8px; padding: 12px; font-family: monospace; font-size: 14px; }
+  .controls { display: flex; gap: 8px; margin-top: 8px; }
+  button { flex: 1; padding: 12px; font-size: 15px; font-weight: bold; border: none; border-radius: 8px; cursor: pointer; }
+  #runBtn { background: #22c55e; color: #052e16; }
+  #stopBtn { background: #ef4444; color: #fff; }
+  #stageWrapper { position: relative; width: 100%; height: 328px; background: #000; border: 1px solid #374151; border-radius: 8px; overflow: hidden; display: flex; align-items: center; justify-content: center; }
+  canvas { width: 100%; height: 100%; display: none; }
+  #webFrame { position: absolute; inset: 0; width: 100%; height: 100%; border: none; display: none; background: #fff; z-index: 10; }
+  #console { background: #030712; color: #9ca3af; border: 1px solid #374151; border-radius: 8px; padding: 10px; height: 90px; overflow-y: auto; font-family: monospace; font-size: 13px; white-space: pre-wrap; }
+</style>
+</head>
+<body>
+
+<h2>EZ++ Studio (v1.0)</h2>
+
+<div class="layout">
+  <div>
+    <textarea id="code">Get 2D Code
+Set speed to 5
+Switch costume to hero.png in assets/
+
+Forever
+  If key ArrowRight pressed then
+    Move right speed steps
+  end
+  If key ArrowLeft pressed then
+    Move left speed steps
+  end
+  If key Space pressed then
+    Jump 40 steps
+  end
+end loop</textarea>
+    <div class="controls">
+      <button id="runBtn" onclick="startEZ()">Run EZ++</button>
+      <button id="stopBtn" onclick="stopEZ()">Stop</button>
+    </div>
+  </div>
+
+  <div id="stageWrapper" tabindex="0">
+    <span id="stageHint" style="color:#6b7280;font-family:monospace;">Stage (Tap here for input)</span>
+    <canvas id="canvas2d" width="500" height="328"></canvas>
+    <div id="canvas3d" style="width:100%;height:100%;display:none;"></div>
+    <iframe id="webFrame"></iframe>
+  </div>
+</div>
+
+<div id="console">Ready.</div>
+
+<script>
+let isRunning = false;
+const keysPressed = {};
+const mousePressed = { left: false, right: false };
+
+window.addEventListener('keydown', e => { keysPressed[e.key.toLowerCase()] = true; keysPressed[e.code.toLowerCase()] = true; });
+window.addEventListener('keyup', e => { keysPressed[e.key.toLowerCase()] = false; keysPressed[e.code.toLowerCase()] = false; });
+
+const stageEl = document.getElementById('stageWrapper');
+stageEl.addEventListener('mousedown', e => {
+  stageEl.focus();
+  if (e.button === 0) mousePressed.left = true;
+  if (e.button === 2) mousePressed.right = true;
+});
+stageEl.addEventListener('mouseup', e => {
+  if (e.button === 0) mousePressed.left = false;
+  if (e.button === 2) mousePressed.right = false;
+});
+stageEl.addEventListener('contextmenu', e => e.preventDefault());
+
+function log(msg) {
+  const c = document.getElementById('console');
+  c.textContent += '\n' + msg;
+  c.scrollTop = c.scrollHeight;
+}
+
+function stopEZ() {
+  isRunning = false;
+  log('Stopped.');
+}
+
+const waitFrame = () => new Promise(r => requestAnimationFrame(r));
+async function startEZ() {
+  stopEZ();
+  await new Promise(r => setTimeout(r, 30));
+  isRunning = true;
+
+  const consoleEl = document.getElementById('console');
+  consoleEl.textContent = 'Running EZ++...';
+
+  const c2d = document.getElementById('canvas2d');
+  const ctx = c2d.getContext('2d');
+  const c3d = document.getElementById('canvas3d');
+  const webFrame = document.getElementById('webFrame');
+  const hint = document.getElementById('stageHint');
+
+  c2d.style.display = 'none';
+  c3d.style.display = 'none';
+  webFrame.style.display = 'none';
+  hint.style.display = 'block';
+
+  let mode = null;
+  const vars = {};
+
+  // 2D State
+  const sprite2D = { x: 250, y: 240, w: 40, h: 40, img: null, color: '#38bdf8' };
+  function render2D() {
+    if (mode !== '2D') return;
+    ctx.clearRect(0, 0, c2d.width, c2d.height);
+    ctx.fillStyle = '#1e293b';
+    ctx.fillRect(0, 280, c2d.width, 48);
+    if (sprite2D.img && sprite2D.img.complete && sprite2D.img.naturalWidth > 0) {
+      ctx.drawImage(sprite2D.img, sprite2D.x - sprite2D.w / 2, sprite2D.y - sprite2D.h / 2, sprite2D.w, sprite2D.h);
+    } else {
+      ctx.fillStyle = sprite2D.color;
+      ctx.fillRect(sprite2D.x - sprite2D.w / 2, sprite2D.y - sprite2D.h / 2, sprite2D.w, sprite2D.h);
+    }
+  }
+
+  // 3D State
+  let scene, camera, renderer, player3D, yaw = 0, camControl = null;
+  function init3D() {
+    c3d.innerHTML = '';
+    scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x0f172a);
+    camera = new THREE.PerspectiveCamera(75, c3d.clientWidth / c3d.clientHeight, 0.1, 1000);
+    renderer = new THREE.WebGLRenderer({ antialias: true });
+    renderer.setSize(c3d.clientWidth, c3d.clientHeight);
+    c3d.appendChild(renderer.domElement);
+
+    const light = new THREE.DirectionalLight(0xffffff, 1);
+    light.position.set(5, 10, 7);
+    scene.add(light, new THREE.AmbientLight(0x404040));
+
+    const grid = new THREE.GridHelper(50, 50, 0x38bdf8, 0x1e293b);
+    scene.add(grid);
+
+    player3D = new THREE.Mesh(
+      new THREE.BoxGeometry(1, 1, 1),
+      new THREE.MeshStandardMaterial({ color: 0x22c55e })
+    );
+    player3D.position.set(0, 0.5, 0);
+    scene.add(player3D);
+    render3D();
+  }
+
+  function render3D() {
+    if (mode !== '3D' || !renderer) return;
+    if (camControl === 'keyboard') {
+      if (keysPressed['arrowleft'] || keysPressed['a']) yaw += 0.04;
+      if (keysPressed['arrowright'] || keysPressed['d']) yaw -= 0.04;
+    }
+    camera.position.set(
+      player3D.position.x + Math.sin(yaw) * 5,
+      player3D.position.y + 3,
+      player3D.position.z + Math.cos(yaw) * 5
+    );
+    camera.lookAt(player3D.position);
+    renderer.render(scene, camera);
+  }
+
+  stageEl.onmousemove = e => {
+    if (mode === '3D' && camControl === 'mouse') {
+      yaw -= e.movementX * 0.005;
+    }
+  };
+
+  function resolveVal(token) {
+    token = token.trim();
+    if (token in vars) return vars[token];
+    if ((token.startsWith('"') && token.endsWith('"')) || (token.startsWith("'") && token.endsWith("'"))) {
+      return token.slice(1, -1);
+    }
+    if (token.toLowerCase() === 'true') return true;
+    if (token.toLowerCase() === 'false') return false;
+    if (!isNaN(Number(token))) return Number(token);
+    return token;
+  }
+
+  const rawLines = document.getElementById('code').value.split('\n')
+    .map(l => l.trim())
+    .filter(l => l && !l.startsWith('—') && !l.startsWith('//'));
+
+  function findBlockBounds(startIdx) {
+    let depth = 0;
+    let elseIdx = -1;
+    for (let i = startIdx; i < rawLines.length; i++) {
+      const l = rawLines[i];
+      if (l === 'Forever' || l.startsWith('Repeat') || (l.startsWith('If ') && l.endsWith(' then'))) {
+        depth++;
+      } else if (l === 'else' && depth === 1) {
+        elseIdx = i;
+      } else if (l === 'end' || l === 'end loop') {
+        depth--;
+        if (depth === 0) return { elseIdx, endIdx: i };
+      }
+    }
+    throw new Error(`Missing 'end' or 'end loop' for: ${rawLines[startIdx]}`);
+  }
+<script src="https://cloudflare.com"></script>
