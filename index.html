@@ -35,7 +35,7 @@
 <body>
 
 <input id="iosKeyInput" type="text" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false">
-<input id="assetPicker" type="file" multiple accept=".png,.jpg,.jpeg,.obj,.ez++" style="display:none">
+<input id="assetPicker" type="file" multiple style="display:none">
 
 <div class="top-bar">
   <svg class="logo" viewBox="0 0 100 112">
@@ -119,7 +119,7 @@ function saveEZFile() {
     code: document.getElementById('code').value,
     assets: rawAssetData
   };
-  downloadFile('my_game.ez++', JSON.stringify(project, null, 2), 'application/json');
+  downloadFile('my_game.ez++', JSON.stringify(project, null, 2), 'application/octet-stream');
   log('Saved my_game.ez++');
 }
 
@@ -214,7 +214,7 @@ function loadAssetFromDataURL(name, dataUrl) {
 document.getElementById('assetPicker').onchange = async e => {
   for (const f of e.target.files) {
     const lower = f.name.toLowerCase();
-    if (lower.endsWith('.ez++')) {
+    if (lower.endsWith('.ez++') || lower.endsWith('.ez++.json')) {
       try {
         const proj = JSON.parse(await f.text());
         document.getElementById('code').value = proj.code || '';
