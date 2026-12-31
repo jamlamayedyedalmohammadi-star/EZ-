@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, interactive-widget=resizes-content">
-<title>EZ++ Studio v1.5</title>
+<title>EZ++ Studio v1.6</title>
 <style>
   * { box-sizing: border-box; margin: 0; padding: 0; }
   html, body { height: 100dvh; width: 100%; background: #000; color: #fff; font-family: -apple-system, BlinkMacSystemFont, sans-serif; overflow: hidden; display: flex; flex-direction: column; position: fixed; inset: 0; }
@@ -79,7 +79,7 @@ end loop</textarea>
   </div>
 </div>
 
-<div id="console">Ready (EZ++ v1.5). Save .ez++, Load, or Export source code.</div>
+<div id="console">Ready (EZ++ v1.6). Save .ez++, Load, or Export source code.</div>
 
 <div id="exportModal">
   <div class="modal-box">
@@ -102,6 +102,7 @@ end loop</textarea>
     <button class="btn stop" onclick="document.getElementById('exportModal').style.display='none'">Close</button>
   </div>
 </div>
+
 <script>
 let running = false;
 const keys = {}, mouse = { left: false, right: false, down: false, x: 0, y: 0 };
@@ -119,18 +120,12 @@ function downloadFile(filename, content, mime = 'text/plain') {
 }
 
 function saveEZFile() {
-  const project = {
-    version: '1.5',
-    code: document.getElementById('code').value,
-    assets: rawAssetData
-  };
+  const project = { version: '1.6', code: document.getElementById('code').value, assets: rawAssetData };
   downloadFile('my_game.ez++', JSON.stringify(project, null, 2), 'application/octet-stream');
   log('Saved my_game.ez++');
 }
 
-function openExport() {
-  document.getElementById('exportModal').style.display = 'flex';
-}
+function openExport() { document.getElementById('exportModal').style.display = 'flex'; }
 
 function transpileLoopBody(lines) {
   let out = '';
@@ -140,72 +135,41 @@ function transpileLoopBody(lines) {
     if (l.startsWith('Set ') && l.includes(' to ')) {
       const m = l.match(/^Set\s+([a-zA-Z0-9_]+)\s+to\s+(.+)$/);
       if (m) out += `    float ${m[1]} = ${m[2]};\n`;
-    } else if (l.startsWith('Move right ') && l.endsWith(' steps')) {
-      out += `    px += ${l.slice(11, -6)};\n`;
-    } else if (l.startsWith('Move left ') && l.endsWith(' steps')) {
-      out += `    px -= ${l.slice(10, -6)};\n`;
-    } else if (l.startsWith('Move forward ') && l.endsWith(' steps')) {
-      out += `    pz -= ${l.slice(13, -6)};\n`;
-    } else if (l.startsWith('Move back ') && l.endsWith(' steps')) {
-      out += `    pz += ${l.slice(10, -6)};\n`;
-    } else if (l.startsWith('Jump ') && l.endsWith(' steps')) {
-      out += `    py -= ${l.slice(5, -6)};\n`;
-    } else if (l.startsWith('If key ') && l.endsWith(' pressed then')) {
-      const k = l.slice(7, -13).trim().toUpperCase();
-      out += `    if (BTN_${k}) {\n`;
-    } else if (l === 'else') {
-      out += `    } else {\n`;
-    } else if (l === 'end') {
-      out += `    }\n`;
-    }
+    } else if (l.startsWith('Move right ') && l.endsWith(' steps')) out += `    px += ${l.slice(11, -6)};\n`;
+    else if (l.startsWith('Move left ') && l.endsWith(' steps')) out += `    px -= ${l.slice(10, -6)};\n`;
+    else if (l.startsWith('Move forward ') && l.endsWith(' steps')) out += `    pz -= ${l.slice(13, -6)};\n`;
+    else if (l.startsWith('Move back ') && l.endsWith(' steps')) out += `    pz += ${l.slice(10, -6)};\n`;
+    else if (l.startsWith('Jump ') && l.endsWith(' steps')) out += `    py -= ${l.slice(5, -6)};\n`;
+    else if (l.startsWith('If key ') && l.endsWith(' pressed then')) out += `    if (BTN_${l.slice(7, -13).trim().toUpperCase()}) {\n`;
+    else if (l === 'else') out += `    } else {\n`;
+    else if (l === 'end') out += `    }\n`;
   }
   return out;
 }
 
 async function exportTarget(plat) {
-  const box = document.getElementById('buildBox');
-  const bar = document.getElementById('buildBar');
-  const status = document.getElementById('buildStatus');
-  const btns = document.getElementById('platButtons');
-  btns.style.pointerEvents = 'none';
-  btns.style.opacity = '0.5';
-  box.style.display = 'flex';
-
-  const steps = [
-    [25, 'Parsing EZ++ script...'],
-    [55, `Transpiling to ${plat.toUpperCase()} C/C++...`],
-    [85, 'Linking SDK headers & controls...'],
-    [100, 'Build complete! Downloading...']
-  ];
-  for (const [pct, msg] of steps) {
-    bar.style.width = pct + '%';
-    status.textContent = msg;
-    await new Promise(r => setTimeout(r, 300));
+  const box = document.getElementById('buildBox'), bar = document.getElementById('buildBar'), status = document.getElementById('buildStatus'), btns = document.getElementById('platButtons');
+  btns.style.pointerEvents = 'none'; btns.style.opacity = '0.5'; box.style.display = 'flex';
+  for (const [pct, msg] of [[25, 'Parsing EZ++ script...'], [55, `Transpiling to ${plat.toUpperCase()} C/C++...`], [85, 'Linking SDK framebuffer & controls...'], [100, 'Build complete! Downloading...']]) {
+    bar.style.width = pct + '%'; status.textContent = msg; await new Promise(r => setTimeout(r, 280));
   }
-
-  const lines = document.getElementById('code').value.split('\n');
-  const body = transpileLoopBody(lines);
+  const body = transpileLoopBody(document.getElementById('code').value.split('\n'));
   let src = '', fname = 'main.c';
-
   if (plat === 'pc' || plat === 'apk' || plat === 'ios') {
     fname = `ezpp_${plat}_main.c`;
-    src = `#include "raylib.h"\n#define BTN_D IsKeyDown(KEY_D)\n#define BTN_A IsKeyDown(KEY_A)\n#define BTN_W IsKeyDown(KEY_W)\n#define BTN_S IsKeyDown(KEY_S)\n#define BTN_SPACE IsKeyDown(KEY_SPACE)\nint main(void) {\n  InitWindow(800, 450, "EZ++ Exported Game");\n  SetTargetFPS(60);\n  float px = 400, py = 300, pz = 0;\n  while (!WindowShouldClose()) {\n${body}    BeginDrawing();\n    ClearBackground(DARKBLUE);\n    DrawRectangle((int)px, (int)py, 48, 48, PURPLE);\n    EndDrawing();\n  }\n  CloseWindow();\n  return 0;\n}\n`;
+    src = `#include "raylib.h"\n#define BTN_D IsKeyDown(KEY_D)\n#define BTN_A IsKeyDown(KEY_A)\n#define BTN_W IsKeyDown(KEY_W)\n#define BTN_S IsKeyDown(KEY_S)\n#define BTN_SPACE IsKeyDown(KEY_SPACE)\nint main(void) {\n  InitWindow(800, 450, "EZ++ Game");\n  SetTargetFPS(60);\n  float px = 400, py = 300, pz = 0;\n  while (!WindowShouldClose()) {\n${body}    BeginDrawing();\n    ClearBackground(DARKBLUE);\n    DrawRectangle((int)px, (int)py, 48, 48, PURPLE);\n    EndDrawing();\n  }\n  CloseWindow();\n  return 0;\n}\n`;
   } else if (plat === '3ds') {
     fname = 'ezpp_3ds_main.c';
     src = `#include <3ds.h>\n#include <string.h>\n#define BTN_D (kHeld & KEY_DRIGHT)\n#define BTN_A (kHeld & KEY_DLEFT)\n#define BTN_W (kHeld & KEY_DUP)\n#define BTN_S (kHeld & KEY_DDOWN)\n#define BTN_SPACE (kHeld & KEY_A)\nvoid drawRect3DS(u8* fb, int x, int y, int w, int h, u8 r, u8 g, u8 b) {\n  for (int i = x; i < x + w; i++) {\n    if (i < 0 || i >= 400) continue;\n    for (int j = y; j < y + h; j++) {\n      if (j < 0 || j >= 240) continue;\n      int idx = (i * 240 + (239 - j)) * 3;\n      fb[idx] = b; fb[idx + 1] = g; fb[idx + 2] = r;\n    }\n  }\n}\nint main(int argc, char **argv) {\n  gfxInitDefault();\n  gfxSetDoubleBuffering(GFX_TOP, false);\n  float px = 180, py = 150, pz = 0;\n  circlePosition pos;\n  while (aptMainLoop()) {\n    hidScanInput();\n    hidCircleRead(&pos);\n    u32 kHeld = hidKeysHeld();\n    if (kHeld & KEY_START) break;\n    if (pos.dx > 30) px += 3;\n    if (pos.dx < -30) px -= 3;\n${body}    u8* fb = gfxGetFramebuffer(GFX_TOP, GFX_LEFT, NULL, NULL);\n    memset(fb, 15, 240 * 400 * 3);\n    drawRect3DS(fb, 0, 198, 400, 42, 30, 41, 59);\n    drawRect3DS(fb, (int)px, (int)py, 36, 36, 168, 85, 247);\n    gfxFlushBuffers();\n    gfxSwapBuffers();\n    gspWaitForVBlank();\n  }\n  gfxExit();\n  return 0;\n}\n`;
   } else if (plat === 'wii') {
     fname = 'ezpp_wii_main.c';
-    src = `#include <gccore.h>\n#include <wiiuse/wpad.h>\n#define BTN_D (held & WPAD_BUTTON_RIGHT)\n#define BTN_A (held & WPAD_BUTTON_LEFT)\n#define BTN_W (held & WPAD_BUTTON_UP)\n#define BTN_S (held & WPAD_BUTTON_DOWN)\n#define BTN_SPACE (held & WPAD_BUTTON_A)\nint main(void) {\n  VIDEO_Init();\n  WPAD_Init();\n  float px = 320, py = 240, pz = 0;\n  while (1) {\n    WPAD_ScanPads();\n    u32 held = WPAD_ButtonsHeld(0);\n    if (held & WPAD_BUTTON_HOME) break;\n${body}    VIDEO_WaitVSync();\n  }\n  return 0;\n}\n`;
+    src = `#include <gccore.h>\n#include <wiiuse/wpad.h>\n#include <stdlib.h>\n#define BTN_D (held & WPAD_BUTTON_RIGHT)\n#define BTN_A (held & WPAD_BUTTON_LEFT)\n#define BTN_W (held & WPAD_BUTTON_UP)\n#define BTN_S (held & WPAD_BUTTON_DOWN)\n#define BTN_SPACE (held & (WPAD_BUTTON_A | WPAD_BUTTON_2))\nu32* xfb = NULL;\nGXRModeObj* rmode = NULL;\nvoid drawRectWii(int x, int y, int w, int h, u32 yuy2) {\n  for (int j = y; j < y + h; j++) {\n    if (j < 0 || j >= rmode->xfbHeight) continue;\n    for (int i = x / 2; i < (x + w) / 2; i++) {\n      if (i < 0 || i >= rmode->fbWidth / 2) continue;\n      xfb[j * (rmode->fbWidth / 2) + i] = yuy2;\n    }\n  }\n}\nint main(void) {\n  VIDEO_Init();\n  WPAD_Init();\n  rmode = VIDEO_GetPreferredMode(NULL);\n  xfb = MEM_K0_TO_K1(SYS_AllocateFramebuffer(rmode));\n  VIDEO_Configure(rmode);\n  VIDEO_SetNextFramebuffer(xfb);\n  VIDEO_SetBlack(false);\n  VIDEO_Flush();\n  VIDEO_WaitVSync();\n  if (rmode->viTVMode & VI_NON_INTERLACE) VIDEO_WaitVSync();\n  float px = 300, py = 320, pz = 0;\n  while (1) {\n    WPAD_ScanPads();\n    u32 held = WPAD_ButtonsHeld(0);\n    if (held & WPAD_BUTTON_HOME) break;\n${body}    VIDEO_ClearFrameBuffer(rmode, xfb, COLOR_BLACK);\n    drawRectWii(0, 380, 640, 100, 0x29F0296E);\n    drawRectWii((int)px, (int)py, 48, 48, 0x515A51F0);\n    VIDEO_WaitVSync();\n  }\n  return 0;\n}\n`;
   } else if (plat === 'ps') {
     fname = 'ezpp_ps4_ps5_main.cpp';
     src = `#include <SDL2/SDL.h>\n#define BTN_D state[SDL_SCANCODE_D]\n#define BTN_A state[SDL_SCANCODE_A]\n#define BTN_W state[SDL_SCANCODE_W]\n#define BTN_S state[SDL_SCANCODE_S]\n#define BTN_SPACE state[SDL_SCANCODE_SPACE]\nint main(int argc, char* argv[]) {\n  SDL_Init(SDL_INIT_VIDEO);\n  SDL_Window* win = SDL_CreateWindow("EZ++ PS4/PS5", 0, 0, 1920, 1080, 0);\n  SDL_Renderer* ren = SDL_CreateRenderer(win, -1, SDL_RENDERER_ACCELERATED);\n  float px = 900, py = 500, pz = 0;\n  bool run = true;\n  while (run) {\n    SDL_Event e; while (SDL_PollEvent(&e)) if (e.type == SDL_QUIT) run = false;\n    const Uint8* state = SDL_GetKeyboardState(NULL);\n${body}    SDL_SetRenderDrawColor(ren, 15, 23, 42, 255);\n    SDL_RenderClear(ren);\n    SDL_Rect r = {(int)px, (int)py, 64, 64};\n    SDL_SetRenderDrawColor(ren, 168, 85, 247, 255);\n    SDL_RenderFillRect(ren, &r);\n    SDL_RenderPresent(ren);\n  }\n  SDL_Quit();\n  return 0;\n}\n`;
   }
-
   downloadFile(fname, src);
-  btns.style.pointerEvents = 'auto';
-  btns.style.opacity = '1';
-  box.style.display = 'none';
-  bar.style.width = '0%';
+  btns.style.pointerEvents = 'auto'; btns.style.opacity = '1'; box.style.display = 'none'; bar.style.width = '0%';
   document.getElementById('exportModal').style.display = 'none';
   log('Exported ' + fname);
 }
@@ -230,8 +194,7 @@ function loadAssetFromDataURL(name, dataUrl) {
   const lower = name.toLowerCase();
   rawAssetData[lower] = dataUrl;
   if (lower.endsWith('.obj')) {
-    const text = atob(dataUrl.split(',')[1]);
-    loadedAssets[lower] = parseOBJ(text);
+    loadedAssets[lower] = parseOBJ(atob(dataUrl.split(',')[1]));
   } else {
     const img = new Image();
     img.src = dataUrl;
@@ -250,9 +213,7 @@ document.getElementById('assetPicker').onchange = async e => {
           for (const [k, v] of Object.entries(proj.assets)) loadAssetFromDataURL(k, v);
         }
         log('Loaded project: ' + f.name);
-      } catch (err) {
-        log('Invalid .ez++ file');
-      }
+      } catch (err) { log('Invalid .ez++ file'); }
     } else {
       const reader = new FileReader();
       reader.onload = () => loadAssetFromDataURL(f.name, reader.result);
@@ -278,37 +239,19 @@ function parseOBJ(text) {
 
 window.onkeydown = e => { keys[e.key.toLowerCase()] = 1; keys[e.code.toLowerCase()] = 1; };
 window.onkeyup = e => { keys[e.key.toLowerCase()] = 0; keys[e.code.toLowerCase()] = 0; };
-
 iosInput.addEventListener('input', () => {
   const ch = iosInput.value.slice(-1).toLowerCase();
   if (ch) { keys[ch] = 1; setTimeout(() => { keys[ch] = 0; }, 160); }
   iosInput.value = '';
 });
 
-function updatePointer(clientX, clientY) {
+function updatePointer(cx, cy) {
   const r = cvs.getBoundingClientRect();
-  mouse.x = clientX - r.left;
-  mouse.y = clientY - r.top;
+  mouse.x = cx - r.left; mouse.y = cy - r.top;
 }
-
-cvs.onmousedown = e => {
-  iosInput.focus();
-  updatePointer(e.clientX, e.clientY);
-  mouse.down = true;
-  if (e.button === 0) mouse.left = true;
-  if (e.button === 2) mouse.right = true;
-};
-cvs.onmouseup = e => {
-  mouse.down = false;
-  if (e.button === 0) mouse.left = false;
-  if (e.button === 2) mouse.right = false;
-};
-cvs.ontouchstart = e => {
-  iosInput.focus();
-  mouse.down = true;
-  mouse.left = true;
-  if (e.touches[0]) updatePointer(e.touches[0].clientX, e.touches[0].clientY);
-};
+cvs.onmousedown = e => { iosInput.focus(); updatePointer(e.clientX, e.clientY); mouse.down = true; if (e.button === 0) mouse.left = true; if (e.button === 2) mouse.right = true; };
+cvs.onmouseup = e => { mouse.down = false; if (e.button === 0) mouse.left = false; if (e.button === 2) mouse.right = false; };
+cvs.ontouchstart = e => { iosInput.focus(); mouse.down = true; mouse.left = true; if (e.touches[0]) updatePointer(e.touches[0].clientX, e.touches[0].clientY); };
 cvs.ontouchend = () => { mouse.down = false; mouse.left = false; };
 cvs.oncontextmenu = e => e.preventDefault();
 
@@ -319,21 +262,9 @@ const tick = () => new Promise(r => requestAnimationFrame(r));
 function runEmbedded(lang, codeText) {
   const L = lang.toLowerCase();
   if (L === 'javascript') new Function('log', codeText)(log);
-  else if (L === 'html') {
-    const ov = document.getElementById('htmlOverlay');
-    ov.innerHTML = codeText;
-    ov.style.display = 'block';
-  } else if (L === 'lua' || L === 'c++') {
-    let js = codeText
-      .replace(/#include\s*<[^>]+>/g, '')
-      .replace(/using\s+namespace\s+std\s*;/g, '')
-      .replace(/int\s+main\s*\(\s*\)\s*\{/g, '')
-      .replace(/return\s+0\s*;/g, '')
-      .replace(/std::cout\s*<<\s*([^;]+);/g, (_, m) => `log(${m.replace(/<<\s*std::endl/g, '').replace(/<</g, '+')});`)
-      .replace(/cout\s*<<\s*([^;]+);/g, (_, m) => `log(${m.replace(/<<\s*endl/g, '').replace(/<</g, '+')});`)
-      .replace(/\blocal\s+/g, 'let ')
-      .replace(/\bprint\s*\(/g, 'log(')
-      .replace(/\bthen\b/g, '{').replace(/\bdo\b/g, '{').replace(/\bend\b/g, '}');
+  else if (L === 'html') { const ov = document.getElementById('htmlOverlay'); ov.innerHTML = codeText; ov.style.display = 'block'; }
+  else if (L === 'lua' || L === 'c++') {
+    let js = codeText.replace(/#include\s*<[^>]+>/g, '').replace(/using\s+namespace\s+std\s*;/g, '').replace(/int\s+main\s*\(\s*\)\s*\{/g, '').replace(/return\s+0\s*;/g, '').replace(/std::cout\s*<<\s*([^;]+);/g, (_, m) => `log(${m.replace(/<<\s*std::endl/g, '').replace(/<</g, '+')});`).replace(/cout\s*<<\s*([^;]+);/g, (_, m) => `log(${m.replace(/<<\s*endl/g, '').replace(/<</g, '+')});`).replace(/\blocal\s+/g, 'let ').replace(/\bprint\s*\(/g, 'log(').replace(/\bthen\b/g, '{').replace(/\bdo\b/g, '{').replace(/\bend\b/g, '}');
     new Function('log', js)(log);
   }
 }
@@ -345,26 +276,18 @@ function switchTab(tab) {
   document.getElementById('codeView').style.display = isGame ? 'none' : 'flex';
   document.getElementById('gameView').style.display = isGame ? 'flex' : 'none';
   fitViewport();
-  if (isGame) {
-    iosInput.focus();
-    setTimeout(fitViewport, 120);
-    startEZ();
-  } else {
-    stopEZ();
-  }
+  if (isGame) { iosInput.focus(); setTimeout(fitViewport, 120); startEZ(); }
+  else stopEZ();
 }
-
 async function startEZ() {
   stopEZ();
   await new Promise(r => setTimeout(r, 30));
   running = true;
-  log('Running EZ++ v1.5...');
+  log('Running EZ++ v1.6...');
   fitViewport();
 
-  const web = document.getElementById('webFrame');
-  const ov = document.getElementById('htmlOverlay');
-  web.style.display = 'none';
-  ov.style.display = 'none';
+  const web = document.getElementById('webFrame'), ov = document.getElementById('htmlOverlay');
+  web.style.display = 'none'; ov.style.display = 'none';
 
   let mode = '2D', vars = {}, camYaw = 0, camPitch = 0, camType = '', mapOBJ = null, playerOBJ = null;
   const sprites = [{ name: 'Sprite1', x: cvs.width / 2, y: cvs.height - 90, z: 0, w: 46, h: 46, img: null, visible: true, isClone: false }];
@@ -372,21 +295,14 @@ async function startEZ() {
 
   cvs.onmousemove = e => {
     updatePointer(e.clientX, e.clientY);
-    if (mode === '3D' && camType === 'mouse') {
-      camYaw -= e.movementX * 0.008;
-      camPitch = Math.max(-0.5, Math.min(0.5, camPitch - e.movementY * 0.005));
-    }
+    if (mode === '3D' && camType === 'mouse') { camYaw -= e.movementX * 0.008; camPitch = Math.max(-0.5, Math.min(0.5, camPitch - e.movementY * 0.005)); }
   };
   cvs.ontouchmove = e => {
-    if (e.touches[0]) {
-      updatePointer(e.touches[0].clientX, e.touches[0].clientY);
-      if (mode === '3D' && camType === 'mouse') camYaw = ((e.touches[0].clientX / cvs.width) - 0.5) * 3;
-    }
+    if (e.touches[0]) { updatePointer(e.touches[0].clientX, e.touches[0].clientY); if (mode === '3D' && camType === 'mouse') camYaw = ((e.touches[0].clientX / cvs.width) - 0.5) * 3; }
   };
 
   function drawOBJ(obj, ox, oy, scale, color) {
-    ctx.strokeStyle = color;
-    ctx.beginPath();
+    ctx.strokeStyle = color; ctx.beginPath();
     for (const [a, b] of obj.edges) {
       const va = obj.verts[a], vb = obj.verts[b];
       if (!va || !vb) continue;
@@ -397,41 +313,23 @@ async function startEZ() {
   }
 
   function draw() {
-    const W = cvs.width, H = cvs.height;
-    ctx.clearRect(0, 0, W, H);
+    const W = cvs.width, H = cvs.height; ctx.clearRect(0, 0, W, H);
     if (mode === '2D') {
-      ctx.fillStyle = '#1e293b';
-      ctx.fillRect(0, H - 64, W, 64);
+      ctx.fillStyle = '#1e293b'; ctx.fillRect(0, H - 64, W, 64);
       for (const s of sprites) {
         if (!s.visible) continue;
-        if (s.img && s.img.complete && s.img.naturalWidth > 0) {
-          ctx.drawImage(s.img, s.x - s.w / 2, s.y - s.h / 2, s.w, s.h);
-        } else {
-          ctx.fillStyle = s.isClone ? '#38bdf8' : '#a855f7';
-          ctx.fillRect(s.x - s.w / 2, s.y - s.h / 2, s.w, s.h);
-        }
+        if (s.img && s.img.complete && s.img.naturalWidth > 0) ctx.drawImage(s.img, s.x - s.w / 2, s.y - s.h / 2, s.w, s.h);
+        else { ctx.fillStyle = s.isClone ? '#38bdf8' : '#a855f7'; ctx.fillRect(s.x - s.w / 2, s.y - s.h / 2, s.w, s.h); }
       }
     } else if (mode === '3D') {
-      if (camType === 'keyboard') {
-        if (keys['arrowleft'] || keys['q']) camYaw -= 0.04;
-        if (keys['arrowright'] || keys['e']) camYaw += 0.04;
-      }
+      if (camType === 'keyboard') { if (keys['arrowleft'] || keys['q']) camYaw -= 0.04; if (keys['arrowright'] || keys['e']) camYaw += 0.04; }
       const hor = H * 0.45 + camPitch * 120;
-      ctx.fillStyle = '#0f172a'; ctx.fillRect(0, 0, W, hor);
-      ctx.fillStyle = '#1e293b'; ctx.fillRect(0, hor, W, H - hor);
-      ctx.strokeStyle = '#6b21a8';
-      for (let gx = -300; gx <= 300; gx += 50) {
-        ctx.beginPath();
-        ctx.moveTo(W / 2 + gx * 0.25 - camYaw * 120, hor);
-        ctx.lineTo(W / 2 + gx * 2.2 - camYaw * 120, H);
-        ctx.stroke();
-      }
+      ctx.fillStyle = '#0f172a'; ctx.fillRect(0, 0, W, hor); ctx.fillStyle = '#1e293b'; ctx.fillRect(0, hor, W, H - hor); ctx.strokeStyle = '#6b21a8';
+      for (let gx = -300; gx <= 300; gx += 50) { ctx.beginPath(); ctx.moveTo(W / 2 + gx * 0.25 - camYaw * 120, hor); ctx.lineTo(W / 2 + gx * 2.2 - camYaw * 120, H); ctx.stroke(); }
       if (mapOBJ) drawOBJ(mapOBJ, W / 2, hor, 40, '#38bdf8');
       for (const s of sprites) {
         if (!s.visible) continue;
-        const sc = Math.max(0.25, 1 - s.z * 0.004);
-        const sx = W / 2 + (s.x - W / 2) * sc - camYaw * 120;
-        const sy = hor + 40 + s.z * 0.5 * sc - ((H - 90) - s.y) * sc;
+        const sc = Math.max(0.25, 1 - s.z * 0.004), sx = W / 2 + (s.x - W / 2) * sc - camYaw * 120, sy = hor + 40 + s.z * 0.5 * sc - ((H - 90) - s.y) * sc;
         if (playerOBJ && !s.isClone) drawOBJ(playerOBJ, sx + camYaw * 120, sy, 32 * sc, '#22c55e');
         else { const sz = 48 * sc; ctx.fillStyle = s.isClone ? '#38bdf8' : '#22c55e'; ctx.fillRect(sx - sz / 2, sy - sz, sz, sz); }
       }
@@ -461,14 +359,9 @@ async function startEZ() {
   }
 
   function checkTouchColor(hex) {
-    const clean = hex.replace('#', '').trim();
-    const r = parseInt(clean.slice(0, 2), 16), g = parseInt(clean.slice(2, 4), 16), b = parseInt(clean.slice(4, 6), 16);
+    const clean = hex.replace('#', '').trim(), r = parseInt(clean.slice(0, 2), 16), g = parseInt(clean.slice(2, 4), 16), b = parseInt(clean.slice(4, 6), 16);
     const pts = [[active.x, active.y + active.h / 2 + 2], [active.x, active.y - active.h / 2 - 2], [active.x - active.w / 2 - 2, active.y], [active.x + active.w / 2 + 2, active.y]];
-    return pts.some(([px, py]) => {
-      if (px < 0 || py < 0 || px >= cvs.width || py >= cvs.height) return false;
-      const d = ctx.getImageData(px, py, 1, 1).data;
-      return Math.abs(d[0] - r) < 12 && Math.abs(d[1] - g) < 12 && Math.abs(d[2] - b) < 12;
-    });
+    return pts.some(([px, py]) => { if (px < 0 || py < 0 || px >= cvs.width || py >= cvs.height) return false; const d = ctx.getImageData(px, py, 1, 1).data; return Math.abs(d[0] - r) < 12 && Math.abs(d[1] - g) < 12 && Math.abs(d[2] - b) < 12; });
   }
 
   async function exec(s, e) {
@@ -479,11 +372,11 @@ async function startEZ() {
       else if (l === 'Stop Game') { stopEZ(); return; }
       else if (l === 'Show') { active.visible = true; draw(); }
       else if (l === 'Hide') { active.visible = false; draw(); }
-      else if (l.startsWith('Wait ') && l.endsWith(' seconds')) { await new Promise(r => setTimeout(r, Number(val(l.slice(5, -8))) * 1000)); }
+      else if (l.startsWith('Wait ') && l.endsWith(' seconds')) await new Promise(r => setTimeout(r, Number(val(l.slice(5, -8))) * 1000));
       else if (l.startsWith('Wait ') && l.endsWith(' ticks')) { const t = Number(val(l.slice(5, -6))); for (let k = 0; k < t && running; k++) await tick(); }
       else if (l === 'Create Sprite') { const sp = { name: 'Sprite' + (sprites.length + 1), x: cvs.width / 2, y: cvs.height - 90, z: 0, w: 46, h: 46, img: null, visible: true, isClone: false }; sprites.push(sp); active = sp; draw(); }
       else if (l === 'Delete Sprite') { const idx = sprites.indexOf(active); if (idx > -1 && sprites.length > 1) { sprites.splice(idx, 1); active = sprites[0]; draw(); } }
-      else if (l.startsWith('Rename Sprite To ')) { active.name = l.slice(17).trim(); }
+      else if (l.startsWith('Rename Sprite To ')) active.name = l.slice(17).trim();
       else if (l === 'Create Clone') { const base = sprites.find(sp => !sp.isClone) || active; sprites.push({ ...base, isClone: true }); draw(); }
       else if (l === 'Delete Clone') { if (active.isClone) { const idx = sprites.indexOf(active); if (idx > -1) sprites.splice(idx, 1); draw(); return; } }
       else if (l.startsWith('Set ') && l.includes(' to ')) { const m = l.match(/^Set\s+([a-zA-Z0-9_]+)\s+to\s+(.+)$/); if (m) vars[m[1]] = val(m[2]); }
@@ -503,16 +396,13 @@ async function startEZ() {
       }
       else if (l.startsWith('Set map to ')) { const m = l.match(/^Set map to\s+(.+)\s+from\s+(.+)$/); if (m && loadedAssets[m[1].trim().toLowerCase()]) { mapOBJ = loadedAssets[m[1].trim().toLowerCase()]; draw(); } }
       else if (l.startsWith('Switch Player Model to ')) { const m = l.match(/^Switch Player Model to\s+(.+)\s+from\s+(.+)$/); if (m && loadedAssets[m[1].trim().toLowerCase()]) { playerOBJ = loadedAssets[m[1].trim().toLowerCase()]; draw(); } }
-      else if (l.startsWith('Turn camera by ')) { camType = l.slice(15).trim().toLowerCase(); }
+      else if (l.startsWith('Turn camera by ')) camType = l.slice(15).trim().toLowerCase();
       else if (l.startsWith('Show ')) { let u = String(val(l.slice(5))); if (!u.startsWith('http')) u = 'https://' + u; web.src = u; web.style.display = 'block'; }
       else if (l === 'Hide website') { web.style.display = 'none'; ov.style.display = 'none'; }
       else if (l.startsWith('Run ') && l.endsWith(' Code')) { const lang = l.slice(4, -5).trim(), b = bounds(i); runEmbedded(lang, lines.slice(i + 1, b.end).join('\n')); i = b.end; }
       else if (l === 'Forever') {
         const b = bounds(i);
-        while (running) {
-          for (const sp of [...sprites]) { if (!running) break; active = sp; await exec(i + 1, b.end); }
-          draw(); await tick();
-        }
+        while (running) { for (const sp of [...sprites]) { if (!running) break; active = sp; await exec(i + 1, b.end); } draw(); await tick(); }
         i = b.end;
       }
       else if (l.startsWith('Repeat')) {
@@ -521,15 +411,13 @@ async function startEZ() {
         i = b.end;
       }
       else if (l.startsWith('If ') && l.endsWith(' then')) {
-        const c = l.slice(3, -5).trim(), b = bounds(i);
-        let ok = false;
+        const c = l.slice(3, -5).trim(), b = bounds(i); let ok = false;
         if (c === 'I Am Clone') ok = !!active.isClone;
         else if (c === 'Mouse Pressing?') ok = mouse.down;
         else if (c === 'Touching Mouse?') ok = Math.abs(mouse.x - active.x) < active.w / 2 && Math.abs(mouse.y - active.y) < active.h / 2;
         else if (c.startsWith('Touching ') && c.endsWith('?')) {
-          const target = c.slice(9, -1).trim();
-                   if (target.startsWith('#')) ok = checkTouchColor(target);
-          else ok = sprites.some(sp => sp !== active && sp.visible && sp.name.toLowerCase() === target.toLowerCase() && Math.abs(sp.x - active.x) < (sp.w + active.w) / 2 && Math.abs(sp.y - active.y) < (sp.h + active.h) / 2);
+          const t = c.slice(9, -1).trim();
+          ok = t.startsWith('#') ? checkTouchColor(t) : sprites.some(sp => sp !== active && sp.visible && sp.name.toLowerCase() === t.toLowerCase() && Math.abs(sp.x - active.x) < (sp.w + active.w) / 2 && Math.abs(sp.y - active.y) < (sp.h + active.h) / 2);
         } else if (c.startsWith('key ') && c.endsWith(' pressed')) {
           const k = c.slice(4, -8).trim().toLowerCase();
           ok = !!(keys[k === 'space' ? ' ' : k] || keys[k]);
@@ -541,7 +429,7 @@ async function startEZ() {
         if (ok) await exec(i + 1, b.el !== -1 ? b.el : b.end);
         else if (b.el !== -1) await exec(b.el + 1, b.end);
         i = b.end;
-      } else { log('Unknown: ' + l); }
+      } else log('Unknown: ' + l);
     }
   }
   try { await exec(0, lines.length); } catch (e) { log('Error: ' + e.message); }
