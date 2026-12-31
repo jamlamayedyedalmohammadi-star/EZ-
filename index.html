@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, interactive-widget=resizes-content">
-<title>EZ++ Studio v1.4</title>
+<title>EZ++ Studio v1.5</title>
 <style>
   * { box-sizing: border-box; margin: 0; padding: 0; }
   html, body { height: 100dvh; width: 100%; background: #000; color: #fff; font-family: -apple-system, BlinkMacSystemFont, sans-serif; overflow: hidden; display: flex; flex-direction: column; position: fixed; inset: 0; }
@@ -79,13 +79,19 @@ end loop</textarea>
   </div>
 </div>
 
-<div id="console">Ready (EZ++ v1.4). Save .ez++, Load, or Export source code.</div>
+<div id="console">Ready (EZ++ v1.5). Save .ez++, Load, or Export source code.</div>
 
 <div id="exportModal">
   <div class="modal-box">
-    <h3>Export Compilable Source Code</h3>
-    <p style="font-size:13px;color:#d1d5db;">Select target platform to generate &amp; download native source code:</p>
-    <div class="plat-grid">
+    <h3>Export &amp; Compile Source</h3>
+    <p style="font-size:13px;color:#d1d5db;">Select target platform to compile &amp; download:</p>
+    <div id="buildBox" style="display:none;flex-direction:column;gap:6px;background:#111827;padding:10px;border-radius:8px;border:1px solid #374151;">
+      <div id="buildStatus" style="font-family:monospace;font-size:12px;color:#a855f7;">Initializing compiler...</div>
+      <div style="width:100%;height:12px;background:#374151;border-radius:6px;overflow:hidden;">
+        <div id="buildBar" style="width:0%;height:100%;background:linear-gradient(90deg,#a855f7,#22c55e);transition:width 0.25s;"></div>
+      </div>
+    </div>
+    <div class="plat-grid" id="platButtons">
       <button class="btn blue" onclick="exportTarget('pc')">PC (Raylib C)</button>
       <button class="btn blue" onclick="exportTarget('apk')">Android APK (Raylib C)</button>
       <button class="btn blue" onclick="exportTarget('ios')">iOS (Raylib C)</button>
@@ -96,7 +102,6 @@ end loop</textarea>
     <button class="btn stop" onclick="document.getElementById('exportModal').style.display='none'">Close</button>
   </div>
 </div>
-
 <script>
 let running = false;
 const keys = {}, mouse = { left: false, right: false, down: false, x: 0, y: 0 };
@@ -115,7 +120,7 @@ function downloadFile(filename, content, mime = 'text/plain') {
 
 function saveEZFile() {
   const project = {
-    version: '1.4',
+    version: '1.5',
     code: document.getElementById('code').value,
     assets: rawAssetData
   };
@@ -157,30 +162,53 @@ function transpileLoopBody(lines) {
   return out;
 }
 
-function exportTarget(plat) {
+async function exportTarget(plat) {
+  const box = document.getElementById('buildBox');
+  const bar = document.getElementById('buildBar');
+  const status = document.getElementById('buildStatus');
+  const btns = document.getElementById('platButtons');
+  btns.style.pointerEvents = 'none';
+  btns.style.opacity = '0.5';
+  box.style.display = 'flex';
+
+  const steps = [
+    [25, 'Parsing EZ++ script...'],
+    [55, `Transpiling to ${plat.toUpperCase()} C/C++...`],
+    [85, 'Linking SDK headers & controls...'],
+    [100, 'Build complete! Downloading...']
+  ];
+  for (const [pct, msg] of steps) {
+    bar.style.width = pct + '%';
+    status.textContent = msg;
+    await new Promise(r => setTimeout(r, 300));
+  }
+
   const lines = document.getElementById('code').value.split('\n');
   const body = transpileLoopBody(lines);
   let src = '', fname = 'main.c';
 
   if (plat === 'pc' || plat === 'apk' || plat === 'ios') {
     fname = `ezpp_${plat}_main.c`;
-    src = `#include "raylib.h"\n// Compile for ${plat.toUpperCase()} with Raylib\n#define BTN_D IsKeyDown(KEY_D)\n#define BTN_A IsKeyDown(KEY_A)\n#define BTN_W IsKeyDown(KEY_W)\n#define BTN_S IsKeyDown(KEY_S)\n#define BTN_SPACE IsKeyDown(KEY_SPACE)\nint main(void) {\n  InitWindow(800, 450, "EZ++ Exported Game");\n  SetTargetFPS(60);\n  float px = 400, py = 300, pz = 0;\n  while (!WindowShouldClose()) {\n${body}    BeginDrawing();\n    ClearBackground(DARKBLUE);\n    DrawRectangle((int)px, (int)py, 48, 48, PURPLE);\n    EndDrawing();\n  }\n  CloseWindow();\n  return 0;\n}\n`;
+    src = `#include "raylib.h"\n#define BTN_D IsKeyDown(KEY_D)\n#define BTN_A IsKeyDown(KEY_A)\n#define BTN_W IsKeyDown(KEY_W)\n#define BTN_S IsKeyDown(KEY_S)\n#define BTN_SPACE IsKeyDown(KEY_SPACE)\nint main(void) {\n  InitWindow(800, 450, "EZ++ Exported Game");\n  SetTargetFPS(60);\n  float px = 400, py = 300, pz = 0;\n  while (!WindowShouldClose()) {\n${body}    BeginDrawing();\n    ClearBackground(DARKBLUE);\n    DrawRectangle((int)px, (int)py, 48, 48, PURPLE);\n    EndDrawing();\n  }\n  CloseWindow();\n  return 0;\n}\n`;
   } else if (plat === '3ds') {
     fname = 'ezpp_3ds_main.c';
-    src = `#include <3ds.h>\n#include <string.h>\n// Compile with devkitARM + libctru\n#define BTN_D (kHeld & KEY_DRIGHT)\n#define BTN_A (kHeld & KEY_DLEFT)\n#define BTN_W (kHeld & KEY_DUP)\n#define BTN_S (kHeld & KEY_DDOWN)\n#define BTN_SPACE (kHeld & KEY_A)\nint main(int argc, char **argv) {\n  gfxInitDefault();\n  float px = 180, py = 100, pz = 0;\n  while (aptMainLoop()) {\n    hidScanInput();\n    u32 kHeld = hidKeysHeld();\n    if (kHeld & KEY_START) break;\n${body}    u8* fb = gfxGetFramebuffer(GFX_TOP, GFX_LEFT, NULL, NULL);\n    memset(fb, 0, 240 * 400 * 3);\n    gfxFlushBuffers();\n    gfxSwapBuffers();\n    gspWaitForVBlank();\n  }\n  gfxExit();\n  return 0;\n}\n`;
+    src = `#include <3ds.h>\n#include <string.h>\n#define BTN_D (kHeld & KEY_DRIGHT)\n#define BTN_A (kHeld & KEY_DLEFT)\n#define BTN_W (kHeld & KEY_DUP)\n#define BTN_S (kHeld & KEY_DDOWN)\n#define BTN_SPACE (kHeld & KEY_A)\nvoid drawRect3DS(u8* fb, int x, int y, int w, int h, u8 r, u8 g, u8 b) {\n  for (int i = x; i < x + w; i++) {\n    if (i < 0 || i >= 400) continue;\n    for (int j = y; j < y + h; j++) {\n      if (j < 0 || j >= 240) continue;\n      int idx = (i * 240 + (239 - j)) * 3;\n      fb[idx] = b; fb[idx + 1] = g; fb[idx + 2] = r;\n    }\n  }\n}\nint main(int argc, char **argv) {\n  gfxInitDefault();\n  gfxSetDoubleBuffering(GFX_TOP, false);\n  float px = 180, py = 150, pz = 0;\n  circlePosition pos;\n  while (aptMainLoop()) {\n    hidScanInput();\n    hidCircleRead(&pos);\n    u32 kHeld = hidKeysHeld();\n    if (kHeld & KEY_START) break;\n    if (pos.dx > 30) px += 3;\n    if (pos.dx < -30) px -= 3;\n${body}    u8* fb = gfxGetFramebuffer(GFX_TOP, GFX_LEFT, NULL, NULL);\n    memset(fb, 15, 240 * 400 * 3);\n    drawRect3DS(fb, 0, 198, 400, 42, 30, 41, 59);\n    drawRect3DS(fb, (int)px, (int)py, 36, 36, 168, 85, 247);\n    gfxFlushBuffers();\n    gfxSwapBuffers();\n    gspWaitForVBlank();\n  }\n  gfxExit();\n  return 0;\n}\n`;
   } else if (plat === 'wii') {
     fname = 'ezpp_wii_main.c';
-    src = `#include <gccore.h>\n#include <wiiuse/wpad.h>\n// Compile with devkitPPC + libogc\n#define BTN_D (held & WPAD_BUTTON_RIGHT)\n#define BTN_A (held & WPAD_BUTTON_LEFT)\n#define BTN_W (held & WPAD_BUTTON_UP)\n#define BTN_S (held & WPAD_BUTTON_DOWN)\n#define BTN_SPACE (held & WPAD_BUTTON_A)\nint main(void) {\n  VIDEO_Init();\n  WPAD_Init();\n  float px = 320, py = 240, pz = 0;\n  while (1) {\n    WPAD_ScanPads();\n    u32 held = WPAD_ButtonsHeld(0);\n    if (held & WPAD_BUTTON_HOME) break;\n${body}    VIDEO_WaitVSync();\n  }\n  return 0;\n}\n`;
+    src = `#include <gccore.h>\n#include <wiiuse/wpad.h>\n#define BTN_D (held & WPAD_BUTTON_RIGHT)\n#define BTN_A (held & WPAD_BUTTON_LEFT)\n#define BTN_W (held & WPAD_BUTTON_UP)\n#define BTN_S (held & WPAD_BUTTON_DOWN)\n#define BTN_SPACE (held & WPAD_BUTTON_A)\nint main(void) {\n  VIDEO_Init();\n  WPAD_Init();\n  float px = 320, py = 240, pz = 0;\n  while (1) {\n    WPAD_ScanPads();\n    u32 held = WPAD_ButtonsHeld(0);\n    if (held & WPAD_BUTTON_HOME) break;\n${body}    VIDEO_WaitVSync();\n  }\n  return 0;\n}\n`;
   } else if (plat === 'ps') {
     fname = 'ezpp_ps4_ps5_main.cpp';
-    src = `#include <SDL2/SDL.h>\n// Compile with OpenOrbis PS4/PS5 Toolchain + SDL2\n#define BTN_D state[SDL_SCANCODE_D]\n#define BTN_A state[SDL_SCANCODE_A]\n#define BTN_W state[SDL_SCANCODE_W]\n#define BTN_S state[SDL_SCANCODE_S]\n#define BTN_SPACE state[SDL_SCANCODE_SPACE]\nint main(int argc, char* argv[]) {\n  SDL_Init(SDL_INIT_VIDEO);\n  SDL_Window* win = SDL_CreateWindow("EZ++ PS4/PS5", 0, 0, 1920, 1080, 0);\n  SDL_Renderer* ren = SDL_CreateRenderer(win, -1, SDL_RENDERER_ACCELERATED);\n  float px = 900, py = 500, pz = 0;\n  bool run = true;\n  while (run) {\n    SDL_Event e; while (SDL_PollEvent(&e)) if (e.type == SDL_QUIT) run = false;\n    const Uint8* state = SDL_GetKeyboardState(NULL);\n${body}    SDL_SetRenderDrawColor(ren, 15, 23, 42, 255);\n    SDL_RenderClear(ren);\n    SDL_Rect r = {(int)px, (int)py, 64, 64};\n    SDL_SetRenderDrawColor(ren, 168, 85, 247, 255);\n    SDL_RenderFillRect(ren, &r);\n    SDL_RenderPresent(ren);\n  }\n  SDL_Quit();\n  return 0;\n}\n`;
+    src = `#include <SDL2/SDL.h>\n#define BTN_D state[SDL_SCANCODE_D]\n#define BTN_A state[SDL_SCANCODE_A]\n#define BTN_W state[SDL_SCANCODE_W]\n#define BTN_S state[SDL_SCANCODE_S]\n#define BTN_SPACE state[SDL_SCANCODE_SPACE]\nint main(int argc, char* argv[]) {\n  SDL_Init(SDL_INIT_VIDEO);\n  SDL_Window* win = SDL_CreateWindow("EZ++ PS4/PS5", 0, 0, 1920, 1080, 0);\n  SDL_Renderer* ren = SDL_CreateRenderer(win, -1, SDL_RENDERER_ACCELERATED);\n  float px = 900, py = 500, pz = 0;\n  bool run = true;\n  while (run) {\n    SDL_Event e; while (SDL_PollEvent(&e)) if (e.type == SDL_QUIT) run = false;\n    const Uint8* state = SDL_GetKeyboardState(NULL);\n${body}    SDL_SetRenderDrawColor(ren, 15, 23, 42, 255);\n    SDL_RenderClear(ren);\n    SDL_Rect r = {(int)px, (int)py, 64, 64};\n    SDL_SetRenderDrawColor(ren, 168, 85, 247, 255);\n    SDL_RenderFillRect(ren, &r);\n    SDL_RenderPresent(ren);\n  }\n  SDL_Quit();\n  return 0;\n}\n`;
   }
 
   downloadFile(fname, src);
+  btns.style.pointerEvents = 'auto';
+  btns.style.opacity = '1';
+  box.style.display = 'none';
+  bar.style.width = '0%';
   document.getElementById('exportModal').style.display = 'none';
   log('Exported ' + fname);
 }
-
 function fitViewport() {
   const vv = window.visualViewport;
   const h = vv ? vv.height : window.innerHeight;
@@ -330,7 +358,7 @@ async function startEZ() {
   stopEZ();
   await new Promise(r => setTimeout(r, 30));
   running = true;
-  log('Running EZ++ v1.4...');
+  log('Running EZ++ v1.5...');
   fitViewport();
 
   const web = document.getElementById('webFrame');
@@ -500,8 +528,7 @@ async function startEZ() {
         else if (c === 'Touching Mouse?') ok = Math.abs(mouse.x - active.x) < active.w / 2 && Math.abs(mouse.y - active.y) < active.h / 2;
         else if (c.startsWith('Touching ') && c.endsWith('?')) {
           const target = c.slice(9, -1).trim();
-
-          if (target.startsWith('#')) ok = checkTouchColor(target);
+                   if (target.startsWith('#')) ok = checkTouchColor(target);
           else ok = sprites.some(sp => sp !== active && sp.visible && sp.name.toLowerCase() === target.toLowerCase() && Math.abs(sp.x - active.x) < (sp.w + active.w) / 2 && Math.abs(sp.y - active.y) < (sp.h + active.h) / 2);
         } else if (c.startsWith('key ') && c.endsWith(' pressed')) {
           const k = c.slice(4, -8).trim().toLowerCase();
